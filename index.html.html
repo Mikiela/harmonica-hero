@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Harmonica Hero</title>
+<style>
+:root{--bg:#f4f6fb;--fg:#151a24;--mut:#5b6578;--panel:#fff;--lane:#e9edf6;--lane2:#dfe5f1;--blow:#2a7de1;--draw:#e8821a;--ok:#1fa85a;--bad:#d93a4a;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#10131a;--fg:#e8ecf4;--mut:#8a93a6;--panel:#1a1f2b;--lane:#161b26;--lane2:#1b2130;--blow:#4aa3ff;--draw:#ff9a3c;--ok:#5ee08a;--bad:#ff5d6c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10131a;--fg:#e8ecf4;--mut:#8a93a6;--panel:#1a1f2b;--lane:#161b26;--lane2:#1b2130;--blow:#4aa3ff;--draw:#ff9a3c;--ok:#5ee08a;--bad:#ff5d6c;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.4 -apple-system,system-ui,"Segoe UI",sans-serif;display:flex;flex-direction:column;overflow:hidden;-webkit-user-select:none;user-select:none}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:var(--panel);gap:10px}
+header b{font-size:22px}
+#det{font-weight:600;text-align:right;min-width:110px}
+.leg{font-size:12px;color:var(--mut);padding:4px 14px;background:var(--panel)}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 4px 0 8px}
+canvas{flex:1;width:100%;display:block;min-height:0}
+#ov{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+.card{max-width:380px;width:100%;text-align:center}
+.card h1{margin:0 0 8px;font-size:28px}
+.card p{color:var(--mut);margin:8px 0}
+select,button{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid var(--lane2);background:var(--panel);color:var(--fg);margin-top:10px}
+button{background:var(--blow);color:#fff;border:0;font-weight:700;font-size:18px}
+#msg{color:var(--bad);min-height:22px}
+</style>
+</head>
+<body>
+<header><div><b id="sc">0</b> pts · <span id="cb">×0</span></div><div id="det">—</div></header>
+<div class="leg"><i style="background:var(--blow)"></i>souffler<i style="background:var(--draw)"></i>aspirer · trous 1 à 10</div>
+<canvas id="cv"></canvas>
+<div id="ov"><div class="card">
+<h1>🎶 Harmonica Hero</h1>
+<p id="intro">Harmonica diatonique en Do. Joue les notes quand elles touchent la ligne : le micro détecte ta hauteur en direct.</p>
+<select id="song"><option value="saints">When the Saints (facile)</option><option value="blues">Riff blues (moyen)</option><option value="tuner">Mode libre : accordeur</option></select>
+<button id="go">Démarrer</button>
+<p id="msg"></p>
+<p style="font-size:13px">Astuce : joue dans une pièce calme, micro proche, sans casque Bluetooth.</p>
+</div></div>
+<script>
+const H=[[60,62],[64,67],[67,71],[72,74],[76,77],[79,81],[84,83],[88,86],[91,89],[96,93]];
+const NN=['Do','Do#','Ré','Ré#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'];
+const nm=m=>NN[m%12]+(Math.floor(m/12)-1);
+const SONGS={
+ saints:{bpm:90,notes:[]},
+ blues:{bpm:100,notes:[]}
+};
+function add(s,start,l){l.forEach((x,i)=>s.notes.push({h:x[0],d:x[1],b:start+i,m:H[x[0]-1][x[1]],st:0}))}
+(function(){
+ const s=SONGS.saints;
+ add(s,0,[[4,0],[5,0],[5,1],[6,0]]);add(s,5,[[4,0],[5,0],[5,1],[6,0]]);
+ add(s,10,[[4,0],[5,0],[5,1],[6,0]]);add(s,15,[[5,0],[4,0],[5,0],[4,1]]);
+ const b=SONGS.blues,r=[[4,1],[4,0],[5,0],[5,1],[6,0],[5,1],[5,0],[4,1]];
+ add(b,0,r);add(b,9,r);add(b,18,r);
+})();
+const cv=document.getElementById('cv'),g=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let ctx,an,buf,stream,dpr=1,W=0,Hh=0,css={},running=false,tuner=false,song=null,startT=0,bs=0,score=0,combo=0,det=null,lastMid=null,endT=0;
+function readCss(){const c=getComputedStyle(document.documentElement);['fg','mut','lane','lane2','blow','draw','ok','bad'].forEach(k=>css[k]=c.getPropertyValue('--'+k).trim())}
+function resize(){dpr=window.devicePixelRatio||1;W=cv.clientWidth;Hh=cv.clientHeight;cv.width=W*dpr;cv.height=Hh*dpr;g.setTransform(dpr,0,0,dpr,0,0);readCss()}
+addEventListener('resize',resize);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',readCss);
+function detect(b,sr){
+ let rms=0;for(let i=0;i<b.length;i++)rms+=b[i]*b[i];rms=Math.sqrt(rms/b.length);
+ if(rms<0.012)return null;
+ const minL=Math.floor(sr/2200),maxL=Math.floor(sr/240),N=1024,cm=new Float32Array(maxL+2);
+ let run=0;
+ for(let t=1;t<=maxL+1;t++){let s=0;for(let i=0;i<N;i++){const x=b[i]-b[i+t];s+=x*x}run+=s;cm[t]=run?s*t/run:1}
+ let tau=-1;
+ for(let t=minL;t<=maxL;t++){if(cm[t]<0.15){while(t+1<=maxL&&cm[t+1]<cm[t])t++;tau=t;break}}
+ if(tau<0)return null;
+ const a=cm[tau-1],c0=cm[tau],c=cm[tau+1],den=a-2*c0+c,sh=den?0.5*(a-c)/den:0;
+ return sr/(tau+sh);
+}
+function holeFor(m){const o=[];H.forEach((p,i)=>p.forEach((v,d)=>{if(v===m)o.push([i+1,d])}));return o}
+function loop(){
+ if(!running)return;
+ let mf=null;
+ if(an){an.getFloatTimeDomainData(buf);const f=detect(buf,ctx.sampleRate);if(f)mf=69+12*Math.log2(f/440)}
+ const now=ctx.currentTime-startT;
+ det=null;
+ if(mf!==null){const m=Math.round(mf);det={mf,m,h:holeFor(m)};
+  const hs=det.h.map(x=>x[0]+(x[1]?' aspiré':' soufflé')).join(' / ');
+  $('det').textContent=(det.h.length?'Trou '+hs+' · ':'')+nm(m)}
+ else $('det').textContent='—';
+ if(!tuner){
+  for(const n of song.notes){
+   if(n.st)continue;
+   const t=n.b*bs,dt=now-t;
+   if(mf!==null&&Math.abs(dt)<0.3&&Math.abs(mf-n.m)<0.6){
+    n.st=Math.abs(dt)<0.12?2:1;combo++;score+=(n.st===2?100:60)+Math.min(combo,20)*2;n.hit=now;
+   }else if(dt>0.3){n.st=-1;combo=0}
+  }
+  $('sc').textContent=score;$('cb').textContent='×'+combo;
+  if(now>endT){finish();return}
+ }
+ draw(now);
+ requestAnimationFrame(loop);
+}
+function draw(now){
+ g.clearRect(0,0,W,Hh);
+ const lw=W/10,hitY=Hh-60,pps=hitY/3;
+ for(let i=0;i<10;i++){
+  g.fillStyle=i%2?css.lane2:css.lane;g.fillRect(i*lw,0,lw,Hh);
+  const on=det&&det.h.some(x=>x[0]===i+1);
+  if(on){g.globalAlpha=.35;g.fillStyle=det.h.find(x=>x[0]===i+1)[1]?css.draw:css.blow;g.fillRect(i*lw,0,lw,Hh);g.globalAlpha=1}
+  g.fillStyle=css.mut;g.font='600 15px system-ui';g.textAlign='center';g.fillText(i+1,i*lw+lw/2,Hh-24);
+ }
+ g.fillStyle=css.fg;g.fillRect(0,hitY-1,W,3);
+ if(tuner){g.fillStyle=css.mut;g.font='15px system-ui';g.fillText('Joue une note : le trou détecté s’allume',W/2,hitY/2);return}
+ for(const n of song.notes){
+  const y=hitY-(n.b*bs-now)*pps;
+  if(y<-40||y>Hh+40||n.st===-1&&y>hitY+60)continue;
+  const col=n.d?css.draw:css.blow;
+  g.globalAlpha=n.st===-1?.25:n.st>0?.5:1;
+  g.fillStyle=col;
+  g.beginPath();g.roundRect(n.h*lw-lw+3,y-18,lw-6,36,8);g.fill();
+  g.globalAlpha=1;g.fillStyle='#fff';g.font='700 13px system-ui';
+  g.fillText(n.d?'A':'S',n.h*lw-lw/2,y+5);
+  if(n.st>0&&now-n.hit<0.5){g.fillStyle=n.st===2?css.ok:css.fg;g.font='700 14px system-ui';g.fillText(n.st===2?'Parfait !':'Bien',n.h*lw-lw/2,y-26-(now-n.hit)*40)}
+ }
+ if(now<0){g.fillStyle=css.fg;g.font='700 64px system-ui';g.fillText(Math.ceil(-now),W/2,Hh/2)}
+}
+function finish(){
+ running=false;
+ const tot=song.notes.length,ok=song.notes.filter(n=>n.st>0).length;
+ $('intro').textContent='Terminé ! '+score+' points · '+ok+'/'+tot+' notes jouées.';
+ $('go').textContent='Rejouer';$('ov').style.display='flex';
+}
+async function start(){
+ $('msg').textContent='';
+ try{
+  if(!ctx){
+   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Micro non disponible ici. Ouvre la page directement dans Safari.');
+   ctx=new (window.AudioContext||window.webkitAudioContext)();
+   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+   const src=ctx.createMediaStreamSource(stream);an=ctx.createAnalyser();an.fftSize=2048;src.connect(an);buf=new Float32Array(2048);
+  }
+  await ctx.resume();
+ }catch(e){$('msg').textContent='Micro refusé ou indisponible : '+(e.message||e);return}
+ const k=$('song').value;tuner=k==='tuner';
+ if(!tuner){song=SONGS[k];song.notes.forEach(n=>{n.st=0;n.hit=0});bs=60/song.bpm;endT=song.notes[song.notes.length-1].b*bs+1.5}
+ score=0;combo=0;$('sc').textContent=0;$('cb').textContent='×0';
+ startT=ctx.currentTime+(tuner?0:3);
+ $('ov').style.display='none';resize();running=true;requestAnimationFrame(loop);
+}
+$('go').addEventListener('click',start);
+$('cv').addEventListener('click',()=>{if(tuner&&running){running=false;$('ov').style.display='flex'}});
+resize();
+</script>
+</body>
+</html>
