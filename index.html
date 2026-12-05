@@ -18,12 +18,13 @@ header b{font-size:22px}
 .leg{font-size:12px;color:var(--mut);padding:4px 14px;background:var(--panel)}
 .leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 4px 0 8px}
 canvas{flex:1;width:100%;display:block;min-height:0}
-#ov{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+#ov{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;overflow:auto}
 .card{max-width:380px;width:100%;text-align:center}
 .card h1{margin:0 0 8px;font-size:28px}
 .card p{color:var(--mut);margin:8px 0}
-select,button{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid var(--lane2);background:var(--panel);color:var(--fg);margin-top:10px}
-button{background:var(--blow);color:#fff;border:0;font-weight:700;font-size:18px}
+label{display:block;text-align:left;font-size:13px;color:var(--mut);margin-top:12px}
+select,button{font:inherit;width:100%;padding:13px;border-radius:12px;border:1px solid var(--lane2);background:var(--panel);color:var(--fg);margin-top:4px}
+button{background:var(--blow);color:#fff;border:0;font-weight:700;font-size:18px;margin-top:16px}
 #msg{color:var(--bad);min-height:22px}
 </style>
 </head>
@@ -33,31 +34,40 @@ button{background:var(--blow);color:#fff;border:0;font-weight:700;font-size:18px
 <canvas id="cv"></canvas>
 <div id="ov"><div class="card">
 <h1>🎶 Harmonica Hero</h1>
-<p id="intro">Harmonica diatonique en Do. Joue les notes quand elles touchent la ligne : le micro détecte ta hauteur en direct.</p>
-<select id="song"><option value="saints">When the Saints (facile)</option><option value="blues">Riff blues (moyen)</option><option value="tuner">Mode libre : accordeur</option></select>
+<p id="intro">Joue les notes quand elles touchent la ligne : le micro détecte ta hauteur en direct.</p>
+<label>Harmonica</label>
+<select id="harp"><option value="am">La mineur naturel (Lee Oskar)</option><option value="c">Do majeur</option></select>
+<label>Morceau</label>
+<select id="song"></select>
+<label>Octave (à régler si les notes détectées sont décalées)</label>
+<select id="oct"><option value="0">Standard</option><option value="-12">−1 octave</option><option value="12">+1 octave</option></select>
 <button id="go">Démarrer</button>
 <p id="msg"></p>
-<p style="font-size:13px">Astuce : joue dans une pièce calme, micro proche, sans casque Bluetooth.</p>
+<p style="font-size:13px">Astuce : pièce calme, micro proche, pas de casque Bluetooth. Le mode accordeur affiche le trou et la note détectés.</p>
 </div></div>
 <script>
-const H=[[60,62],[64,67],[67,71],[72,74],[76,77],[79,81],[84,83],[88,86],[91,89],[96,93]];
-const NN=['Do','Do#','Ré','Ré#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'];
-const nm=m=>NN[m%12]+(Math.floor(m/12)-1);
-const SONGS={
- saints:{bpm:90,notes:[]},
- blues:{bpm:100,notes:[]}
+const TABS={
+ c:[[60,62],[64,67],[67,71],[72,74],[76,77],[79,81],[84,83],[88,86],[91,89],[96,93]],
+ am:[[57,59],[60,64],[64,67],[69,71],[72,74],[76,77],[81,79],[84,83],[88,86],[93,89]]
 };
-function add(s,start,l){l.forEach((x,i)=>s.notes.push({h:x[0],d:x[1],b:start+i,m:H[x[0]-1][x[1]],st:0}))}
-(function(){
- const s=SONGS.saints;
- add(s,0,[[4,0],[5,0],[5,1],[6,0]]);add(s,5,[[4,0],[5,0],[5,1],[6,0]]);
- add(s,10,[[4,0],[5,0],[5,1],[6,0]]);add(s,15,[[5,0],[4,0],[5,0],[4,1]]);
- const b=SONGS.blues,r=[[4,1],[4,0],[5,0],[5,1],[6,0],[5,1],[5,0],[4,1]];
- add(b,0,r);add(b,9,r);add(b,18,r);
-})();
+const NN=['Do','Do#','Ré','Ré#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'];
+const nm=m=>NN[((m%12)+12)%12]+(Math.floor(m/12)-1);
+const seq=(s,l)=>l.map((x,i)=>[x[0],x[1],s+i]);
+function rep(a,len,n){let o=[];for(let k=0;k<n;k++)a.forEach(x=>o.push([x[0],x[1],x[2]+k*len]));return o}
+function off(s,h,d){return [0.5,1.5,2.5,3.5].map(b=>[h,d,s+b])}
+const SONGS=[
+ {id:'saints',harp:'c',name:'When the Saints (facile)',bpm:90,raw:[].concat(seq(0,[[4,0],[5,0],[5,1],[6,0]]),seq(5,[[4,0],[5,0],[5,1],[6,0]]),seq(10,[[4,0],[5,0],[5,1],[6,0]]),seq(15,[[5,0],[4,0],[5,0],[4,1]]))},
+ {id:'bluesc',harp:'c',name:'Riff blues en Do (moyen)',bpm:100,raw:[].concat(...[0,9,18].map(s=>seq(s,[[4,1],[4,0],[5,0],[5,1],[6,0],[5,1],[5,0],[4,1]])))},
+ {id:'bluesam',harp:'am',name:'Blues mineur en La (riff)',bpm:85,raw:[[2,1,0],[3,1,1],[4,0,2],[4,1,3],[4,0,4],[3,1,5],[2,1,6],[2,1,8],[3,1,9],[4,0,10],[4,1,11],[5,0,12],[4,1,13],[4,0,14],[4,0,16],[5,0,17],[6,0,18],[5,0,19],[4,1,20],[4,0,21],[3,1,22],[2,1,24],[3,1,25],[4,0,26],[4,1,27],[4,0,28],[3,1,29],[2,1,30]]},
+ {id:'reggaeoff',harp:'am',name:'Reggae : contretemps (groove)',bpm:75,raw:rep([].concat(off(0,3,0),off(4,3,0),off(8,4,0),off(12,3,1)),16,2)},
+ {id:'reggaemel',harp:'am',name:'Reggae : mélodie originale',bpm:75,raw:rep([[4,0,0.5],[4,1,1.5],[5,0,2.5],[4,1,3.5],[4,0,4.5],[3,1,5.5],[2,1,6],[4,0,8.5],[4,1,9.5],[5,0,10.5],[6,0,11.5],[5,0,12.5],[4,1,13.5],[4,0,14]],16,2)},
+ {id:'tuner',harp:'*',name:'Mode libre : accordeur'}
+];
 const cv=document.getElementById('cv'),g=cv.getContext('2d');
 const $=id=>document.getElementById(id);
-let ctx,an,buf,stream,dpr=1,W=0,Hh=0,css={},running=false,tuner=false,song=null,startT=0,bs=0,score=0,combo=0,det=null,lastMid=null,endT=0;
+let ctx,an,buf,stream,dpr=1,W=0,Hh=0,css={},running=false,tuner=false,song=null,startT=0,bs=0,score=0,combo=0,det=null,endT=0,TAB=TABS.am,sh=0;
+function fillSongs(){const h=$('harp').value;$('song').innerHTML='';SONGS.filter(s=>s.harp===h||s.harp==='*').forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name;$('song').appendChild(o)})}
+$('harp').addEventListener('change',fillSongs);fillSongs();
 function readCss(){const c=getComputedStyle(document.documentElement);['fg','mut','lane','lane2','blow','draw','ok','bad'].forEach(k=>css[k]=c.getPropertyValue('--'+k).trim())}
 function resize(){dpr=window.devicePixelRatio||1;W=cv.clientWidth;Hh=cv.clientHeight;cv.width=W*dpr;cv.height=Hh*dpr;g.setTransform(dpr,0,0,dpr,0,0);readCss()}
 addEventListener('resize',resize);
@@ -65,16 +75,16 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',readCss);
 function detect(b,sr){
  let rms=0;for(let i=0;i<b.length;i++)rms+=b[i]*b[i];rms=Math.sqrt(rms/b.length);
  if(rms<0.012)return null;
- const minL=Math.floor(sr/2200),maxL=Math.floor(sr/240),N=1024,cm=new Float32Array(maxL+2);
+ const minL=Math.floor(sr/2200),maxL=Math.floor(sr/190),N=1024,cm=new Float32Array(maxL+2);
  let run=0;
  for(let t=1;t<=maxL+1;t++){let s=0;for(let i=0;i<N;i++){const x=b[i]-b[i+t];s+=x*x}run+=s;cm[t]=run?s*t/run:1}
  let tau=-1;
  for(let t=minL;t<=maxL;t++){if(cm[t]<0.15){while(t+1<=maxL&&cm[t+1]<cm[t])t++;tau=t;break}}
  if(tau<0)return null;
- const a=cm[tau-1],c0=cm[tau],c=cm[tau+1],den=a-2*c0+c,sh=den?0.5*(a-c)/den:0;
- return sr/(tau+sh);
+ const a=cm[tau-1],c0=cm[tau],c=cm[tau+1],den=a-2*c0+c,d=den?0.5*(a-c)/den:0;
+ return sr/(tau+d);
 }
-function holeFor(m){const o=[];H.forEach((p,i)=>p.forEach((v,d)=>{if(v===m)o.push([i+1,d])}));return o}
+function holeFor(m){const o=[];TAB.forEach((p,i)=>p.forEach((v,d)=>{if(v+sh===m)o.push([i+1,d])}));return o}
 function loop(){
  if(!running)return;
  let mf=null;
@@ -86,11 +96,12 @@ function loop(){
   $('det').textContent=(det.h.length?'Trou '+hs+' · ':'')+nm(m)}
  else $('det').textContent='—';
  if(!tuner){
+  let hit=false;
   for(const n of song.notes){
    if(n.st)continue;
    const t=n.b*bs,dt=now-t;
-   if(mf!==null&&Math.abs(dt)<0.3&&Math.abs(mf-n.m)<0.6){
-    n.st=Math.abs(dt)<0.12?2:1;combo++;score+=(n.st===2?100:60)+Math.min(combo,20)*2;n.hit=now;
+   if(!hit&&mf!==null&&Math.abs(dt)<0.3&&Math.abs(mf-n.m)<0.6){
+    hit=true;n.st=Math.abs(dt)<0.12?2:1;combo++;score+=(n.st===2?100:60)+Math.min(combo,20)*2;n.hit=now;
    }else if(dt>0.3){n.st=-1;combo=0}
   }
   $('sc').textContent=score;$('cb').textContent='×'+combo;
@@ -133,15 +144,20 @@ async function start(){
  $('msg').textContent='';
  try{
   if(!ctx){
-   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Micro non disponible ici. Ouvre la page directement dans Safari.');
+   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Micro non disponible ici.');
    ctx=new (window.AudioContext||window.webkitAudioContext)();
    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
    const src=ctx.createMediaStreamSource(stream);an=ctx.createAnalyser();an.fftSize=2048;src.connect(an);buf=new Float32Array(2048);
   }
   await ctx.resume();
  }catch(e){$('msg').textContent='Micro refusé ou indisponible : '+(e.message||e);return}
- const k=$('song').value;tuner=k==='tuner';
- if(!tuner){song=SONGS[k];song.notes.forEach(n=>{n.st=0;n.hit=0});bs=60/song.bpm;endT=song.notes[song.notes.length-1].b*bs+1.5}
+ TAB=TABS[$('harp').value];sh=parseInt($('oct').value,10)||0;
+ const s=SONGS.find(x=>x.id===$('song').value);tuner=s.id==='tuner';
+ if(!tuner){
+  bs=60/s.bpm;
+  song={notes:s.raw.map(r=>({h:r[0],d:r[1],b:r[2],m:TAB[r[0]-1][r[1]]+sh,st:0,hit:0}))};
+  endT=Math.max(...song.notes.map(n=>n.b))*bs+1.5;
+ }
  score=0;combo=0;$('sc').textContent=0;$('cb').textContent='×0';
  startT=ctx.currentTime+(tuner?0:3);
  $('ov').style.display='none';resize();running=true;requestAnimationFrame(loop);
